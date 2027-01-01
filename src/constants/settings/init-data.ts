@@ -256,6 +256,13 @@ export const SETTINGS_INIT_DATA: SettingsInitData = [
           'ポップアップの自動検索(再読み込み)ボタンを押すと実行されます。',
         ].join('\n'),
       },
+      {
+        settingsKey: 'search:officialOnly',
+        inputType: 'toggle',
+        label: '検索: アニメ公式チャンネルのみ表示',
+        description:
+          'ニコニコ動画の検索結果にアニメ公式チャンネル（公式・dアニメ）の動画のみを表示します。',
+      },
     ],
   },
 

@@ -42,6 +42,7 @@ export function Search() {
   const [dateRange] = useSettings('search:dateRange')
   const [genre] = useSettings('search:genre')
   const [lengthRange] = useSettings('search:lengthRange')
+  const [officialOnly] = useSettings('search:officialOnly')
 
   const isReady = !(stateStatus === 'searching' || stateStatus === 'loading')
 
@@ -53,6 +54,7 @@ export function Search() {
     dateRange,
     genre,
     lengthRange,
+    officialOnly,
   }
 
   async function searchNiconico(

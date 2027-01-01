@@ -7,10 +7,12 @@ import {
 } from 'framer-motion'
 
 import { TRANSITION_VARIANTS_ACCORDION } from '@/constants/framer-motion'
+import { useSettings } from '@/hooks/useSettings'
 
 import { DateRange } from './DateRange'
 import { Genre } from './Genre'
 import { LengthRange } from './LengthRange'
+import { OfficialOnly } from './OfficialOnly'
 import { Sort } from './Sort'
 
 export interface NiconicoOptionsProps {
@@ -20,6 +22,7 @@ export interface NiconicoOptionsProps {
 
 export function NiconicoOptions({ isOpen, isDisabled }: NiconicoOptionsProps) {
   const willChange = useWillChange()
+  const [officialOnly] = useSettings('search:officialOnly')
 
   return (
     <AnimatePresence initial={false}>
@@ -41,10 +44,12 @@ export function NiconicoOptions({ isOpen, isDisabled }: NiconicoOptionsProps) {
               </div>
 
               <div className="flex flex-row gap-2">
-                <Genre isDisabled={isDisabled} />
+                <Genre isDisabled={isDisabled || officialOnly} />
 
                 <LengthRange isDisabled={isDisabled} />
               </div>
+
+              <OfficialOnly isDisabled={isDisabled} />
             </div>
           </m.div>
         </LazyMotion>

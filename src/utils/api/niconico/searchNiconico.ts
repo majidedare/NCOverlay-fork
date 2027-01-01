@@ -40,7 +40,22 @@ export interface SearchNiconicoOptions {
   dateRange?: SettingItems['search:dateRange']
   genre?: SettingItems['search:genre']
   lengthRange?: SettingItems['search:lengthRange']
+  officialOnly?: SettingItems['search:officialOnly']
 }
+
+const SNAPSHOT_FIELDS = [
+  'contentId',
+  'title',
+  'userId',
+  'channelId',
+  'viewCounter',
+  'lengthSeconds',
+  'thumbnailUrl',
+  'startTime',
+  'commentCounter',
+  'categoryTags',
+  'tags',
+] as const
 
 export async function searchNiconicoByKeyword(
   keyword: string,
@@ -49,6 +64,7 @@ export async function searchNiconicoByKeyword(
 ) {
   const limit = 20
   const offset = limit * (page - 1)
+  const officialOnly = Boolean(options?.officialOnly)
 
   const current = now(getLocalTimeZone())
 
@@ -70,8 +86,9 @@ export async function searchNiconicoByKeyword(
             : undefined,
         }
       : undefined,
-    'genre.keyword':
-      options?.genre && options.genre !== '未指定'
+    'genre.keyword': officialOnly
+      ? ['アニメ']
+      : options?.genre && options.genre !== '未指定'
         ? [options.genre]
         : undefined,
     lengthSeconds: options?.lengthRange
@@ -82,22 +99,65 @@ export async function searchNiconicoByKeyword(
       : undefined,
   }
 
+  if (officialOnly) {
+    const apiLimit = 100
+    const maxRequests = 5
+    const neededCount = offset + limit
+    const matched: ReturnType<typeof snapshotV2DataToSlotDetail>[] = []
+
+    let apiOffset = 0
+    let apiTotalCount = 0
+    let hasMoreFromApi = false
+
+    for (let i = 0; i < maxRequests; i++) {
+      const response = await ncoApiProxy.niconico.snapshotV2({
+        q: keyword,
+        targets: ['title', 'description'],
+        fields: [...SNAPSHOT_FIELDS],
+        filters,
+        _sort: options?.sort ?? '-startTime',
+        _offset: apiOffset,
+        _limit: apiLimit,
+        _context: EXT_USER_AGENT,
+      })
+
+      if (!response) {
+        if (i === 0) return null
+        break
+      }
+
+      const { meta, data } = response
+      apiTotalCount = meta.totalCount
+
+      for (const item of data) {
+        const detail = snapshotV2DataToSlotDetail(item)
+        if (detail.type === 'official' || detail.type === 'danime') {
+          matched.push(detail)
+        }
+      }
+
+      apiOffset += data.length
+      hasMoreFromApi = data.length === apiLimit && apiOffset < apiTotalCount
+
+      if (matched.length >= neededCount || !hasMoreFromApi) {
+        break
+      }
+    }
+
+    const details = matched.slice(offset, offset + limit)
+    const knownPages = Math.ceil(matched.length / limit)
+    const total =
+      hasMoreFromApi && matched.length >= neededCount
+        ? Math.max(knownPages, page + 1)
+        : knownPages
+
+    return { total, details }
+  }
+
   const response = await ncoApiProxy.niconico.snapshotV2({
     q: keyword,
     targets: ['title', 'description'],
-    fields: [
-      'contentId',
-      'title',
-      'userId',
-      'channelId',
-      'viewCounter',
-      'lengthSeconds',
-      'thumbnailUrl',
-      'startTime',
-      'commentCounter',
-      'categoryTags',
-      'tags',
-    ],
+    fields: [...SNAPSHOT_FIELDS],
     filters,
     _sort: options?.sort ?? '-startTime',
     _offset: offset,

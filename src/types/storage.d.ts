@@ -342,6 +342,12 @@ export interface SettingItems {
    */
   'search:lengthRange': [start: number | null, end: number | null]
 
+  /**
+   * 検索:アニメ公式チャンネルのみ表示 (公式・dアニメ)
+   * @default false
+   */
+  'search:officialOnly': boolean
+
   // コメントリスト //////////////////////////////////////////////////
   /**
    * スムーズなスクロール

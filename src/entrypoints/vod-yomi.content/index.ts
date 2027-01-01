@@ -10,7 +10,12 @@ import { checkVodEnable } from '@/utils/extension/checkVodEnable'
 import { sendExtensionMessage } from '@/messaging/extension'
 import { NCOPatcher } from '@/ncoverlay/patcher'
 
-import { appendYomiCanvas, findMainVideo, getYomiPlayingInfo } from './utils'
+import {
+  appendYomiCanvas,
+  autoSearchYomi,
+  findMainVideo,
+  getYomiPlayingInfo,
+} from './utils'
 
 import './style.css'
 
@@ -88,16 +93,14 @@ async function main() {
   const patcher = new NCOPatcher(vod, {
     getInfo: async (nco) => getYomiPlayingInfo(nco, readPageInfo()),
     appendCanvas: appendYomiCanvas,
+    autoSearch: autoSearchYomi,
   })
 
   const checkDom = async () => {
     await syncPageInfo()
 
     if (patcher.nco) {
-      if (
-        !patcher.nco.video.isConnected ||
-        !patcher.nco.video.checkVisibility()
-      ) {
+      if (!patcher.nco.video.isConnected) {
         await patcher.dispose()
       }
     } else if (location.pathname.startsWith('/watch/')) {

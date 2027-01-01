@@ -10,6 +10,7 @@ import { NCOPatcher } from '@/ncoverlay/patcher'
 
 import {
   appendYomiCanvas,
+  autoSearchYomi,
   findMainVideo,
   getYomiPlayingInfo,
 } from '../vod-yomi.content/utils'
@@ -32,27 +33,46 @@ async function main() {
   if (!(await checkVodEnable(vod))) return
 
   const tab = await sendExtensionMessage('bg:getCurrentTab', null)
-  if (!isYomiUrl(tab?.url)) return
+  if (!isYomiUrl(tab?.url) && !isYomiUrl(document.referrer)) return
 
   logger.log('vod', `${vod}:embed`, location.origin)
 
   const patcher = new NCOPatcher(vod, {
     getInfo: async (nco) => getYomiPlayingInfo(nco),
     appendCanvas: appendYomiCanvas,
+    autoSearch: autoSearchYomi,
   })
 
+  let isChecking = false
+  let pendingCheck = false
+
   const checkVideo = async () => {
-    if (patcher.nco) {
-      if (
-        !patcher.nco.video.isConnected ||
-        !patcher.nco.video.checkVisibility()
-      ) {
-        await patcher.dispose()
+    if (isChecking) {
+      pendingCheck = true
+      return
+    }
+
+    isChecking = true
+
+    try {
+      if (patcher.nco) {
+        if (!patcher.nco.video.isConnected) {
+          await patcher.dispose()
+        }
       }
-    } else {
-      const video = findMainVideo()
-      if (video) {
-        await patcher.setVideo(video)
+
+      if (!patcher.nco) {
+        const video = findMainVideo()
+        if (video) {
+          await patcher.setVideo(video)
+        }
+      }
+    } finally {
+      isChecking = false
+
+      if (pendingCheck) {
+        pendingCheck = false
+        void checkVideo()
       }
     }
   }
@@ -60,6 +80,7 @@ async function main() {
   await checkVideo()
 
   document.addEventListener('loadedmetadata', () => void checkVideo(), true)
+  document.addEventListener('loadeddata', () => void checkVideo(), true)
   document.addEventListener('play', () => void checkVideo(), true)
 
   if (!document.body) return
@@ -70,10 +91,8 @@ async function main() {
     attributes: true,
     attributeFilter: ['src'],
   }
-  const obs = new MutationObserver(async () => {
-    obs.disconnect()
-    await checkVideo()
-    obs.observe(document.body, obs_config)
+  const obs = new MutationObserver(() => {
+    void checkVideo()
   })
 
   obs.observe(document.body, obs_config)

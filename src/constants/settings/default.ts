@@ -65,6 +65,7 @@ export const SETTINGS_DEFAULT: SettingItems = {
   'search:dateRange': [null, null],
   'search:genre': 'アニメ',
   'search:lengthRange': [null, null],
+  'search:officialOnly': false,
 
   // コメントリスト (設定には非表示)
   'commentList:smoothScrolling': false,
