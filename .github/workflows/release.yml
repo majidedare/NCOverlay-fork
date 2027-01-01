@@ -59,6 +59,24 @@ jobs:
         if: ${{ env.IS_RELEASE == 'true' || inputs.submit_chrome || inputs.submit_edge }}
         run: bun run zip:chrome
 
+      - name: CRXパッケージを作成 (Chrome)
+        if: ${{ env.IS_RELEASE == 'true' }}
+        env:
+          CHROME_EXTENSION_KEY: ${{ secrets.CHROME_EXTENSION_KEY }}
+        run: |
+          if [ -n "$CHROME_EXTENSION_KEY" ]; then
+            printf '%s\n' "$CHROME_EXTENSION_KEY" > "$PWD/chrome-extension.pem"
+            google-chrome --headless=new --no-sandbox \
+              --pack-extension="$PWD/dist/chrome-mv3" \
+              --pack-extension-key="$PWD/chrome-extension.pem"
+            rm -f "$PWD/chrome-extension.pem"
+          else
+            google-chrome --headless=new --no-sandbox \
+              --pack-extension="$PWD/dist/chrome-mv3"
+            rm -f "$PWD/dist/chrome-mv3.pem"
+          fi
+          mv "$PWD/dist/chrome-mv3.crx" "$PWD/dist/ncoverlay-${VERSION}-chrome.crx"
+
       - name: 拡張機能をビルド (Firefox)
         if: ${{ env.IS_RELEASE == 'true' || inputs.submit_firefox }}
         run: bun run zip:firefox
@@ -67,6 +85,7 @@ jobs:
         if: ${{ env.IS_RELEASE == 'true' }}
         run: |
           gh release create "v${VERSION}" \
+            ./dist/*-chrome.crx \
             ./dist/*-chrome.zip \
             ./dist/*-firefox.zip \
             -t "$(bun -e "console.log(require('./package.json').displayName)") v${VERSION}"
