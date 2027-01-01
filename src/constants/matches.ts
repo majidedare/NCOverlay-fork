@@ -15,5 +15,6 @@ export const MATCHES: Record<VodKey, string[]> = {
   nhkOne: ['https://www.web.nhk/*'],
   nhkOndemand: ['https://www.nhk-ondemand.jp/goods/*'],
   tver: ['https://tver.jp/*'],
+  yomi: ['https://yomi.to/*', 'https://yomi.is/*'],
   _local: [],
 }

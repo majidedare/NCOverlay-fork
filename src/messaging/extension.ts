@@ -1,5 +1,9 @@
 import type { NCOverlay } from '@/ncoverlay'
 import type { SettingItems } from '@/types/storage'
+import type {
+  YomiMediaInfo,
+  YomiPageInfo,
+} from '@/utils/api/yomi/getYomiMediaInfo'
 import type { captureTab } from '@/utils/extension/captureTab'
 import type { setBadge } from '@/utils/extension/setBadge'
 import type { Browser } from '@/utils/webext'
@@ -33,6 +37,8 @@ export interface ProtocolMap {
     createData: Browser.OpenPopoutCreateData
   }) => void
   'bg:timeupdate': (args: { id: number; time: number }) => void
+  'bg:setYomiPageInfo': (args: YomiPageInfo | null) => void
+  'bg:getYomiMediaInfo': (args?: YomiPageInfo | null) => YomiMediaInfo | null
 }
 
 export const {
