@@ -3,9 +3,13 @@ import { parseYomiAnimeIdFromPath } from '@/utils/api/yomi/getYomiMediaInfo'
 import { sendExtensionMessage } from '@/messaging/extension'
 
 const IGNORE_TEXT_REGEXP =
-  /^(?:ep\.?\s*\d+|episode\s*\d+|#?\d+(?:\s*\/\s*\d+)?|sub|dub|raw|tv|ova|ona|movie|special|watch(?:\s+now)?|home|anime|details?|more|all|next|prev(?:ious)?)$/i
+  /^(?:ep\.?\s*\d+|episode\s*\d+|#?\d+(?:\s*\/\s*\d+)?|sub|dub|raw|tv(?:\s+series)?|ova|ona|movie|special|watch(?:\s+now)?|home|anime|details?|more|all|next|prev(?:ious)?)$/i
 
 const titleCache = new Map<number, string | null>()
+
+function normalizeTitle(text?: string | null): string {
+  return (text ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+}
 
 function isEligibleTitleText(text: string): boolean {
   const trimmed = text.trim()
@@ -27,13 +31,18 @@ function getLinkPathname(anchor: HTMLAnchorElement): string | null {
   }
 }
 
-function findCardTitleElement(anchor: HTMLAnchorElement): HTMLElement | null {
-  // テキストのみのリンク（パンくず等）
+function findCardTitleElement(
+  anchor: HTMLAnchorElement,
+  pathname: string
+): HTMLElement | null {
+  // 1. テキストのみのリンク（パンくず・ランキング一覧等）
   if (anchor.children.length === 0) {
     return isEligibleTitleText(anchor.textContent ?? '') ? anchor : null
   }
 
-  // 画像の alt と一致するテキスト要素を最優先で探す（誤爆防止）
+  const isAnimeLink = pathname.startsWith('/anime/')
+
+  // 2. 画像の alt と一致するテキスト要素を最優先で探す（誤爆防止）
   const imgAlt = anchor.querySelector('img[alt]')?.getAttribute('alt')?.trim()
   if (imgAlt && isEligibleTitleText(imgAlt)) {
     const descendants = anchor.querySelectorAll<HTMLElement>(
@@ -47,7 +56,7 @@ function findCardTitleElement(anchor: HTMLAnchorElement): HTMLElement | null {
     }
   }
 
-  // 見出し要素（h2〜h4）からタイトルらしい葉要素を探す
+  // 3. 見出し要素（h2〜h4）からタイトルらしい葉要素を探す
   const headings = anchor.querySelectorAll<HTMLElement>('h2, h3, h4')
   for (const heading of headings) {
     if (
@@ -58,36 +67,83 @@ function findCardTitleElement(anchor: HTMLAnchorElement): HTMLElement | null {
     }
   }
 
+  // 4. /anime/ へのリンク内の text-ani-text 要素（Related カードの <span>、/latest の <p> 等）
+  if (isAnimeLink) {
+    const textElems = anchor.querySelectorAll<HTMLElement>(
+      'p.text-ani-text, span.text-ani-text'
+    )
+    for (const el of textElems) {
+      if (
+        el.children.length === 0 &&
+        isEligibleTitleText(el.textContent ?? '')
+      ) {
+        return el
+      }
+    }
+  }
+
   return null
 }
 
-function collectTitleTargets(): Map<HTMLElement, number> {
-  const targets = new Map<HTMLElement, number>()
-
-  // 1. 現在の視聴ページ / 詳細ページのメインタイトル要素
+function getCurrentPageAnimeId(): number | null {
   const container = document.querySelector<HTMLElement>('[data-anilist-id]')
   const currentIdFromData = container?.dataset.anilistId
     ? Number(container.dataset.anilistId)
     : null
-  const currentId =
+
+  if (
     currentIdFromData &&
     Number.isFinite(currentIdFromData) &&
     currentIdFromData > 0
-      ? currentIdFromData
-      : parseYomiAnimeIdFromPath(location.pathname)
+  ) {
+    return currentIdFromData
+  }
+
+  return parseYomiAnimeIdFromPath(location.pathname)
+}
+
+function collectTitleTargets(): {
+  targets: Map<HTMLElement, number>
+  watchHeadingCandidates: Map<HTMLElement, number>
+} {
+  const targets = new Map<HTMLElement, number>()
+  const watchHeadingCandidates = new Map<HTMLElement, number>()
+
+  // 1. 現在の視聴ページ / 詳細ページのメインタイトル要素
+  const currentId = getCurrentPageAnimeId()
 
   if (currentId) {
     if (location.pathname.startsWith('/watch/')) {
-      const breadcrumbLink = document.querySelector<HTMLElement>(
+      for (const breadcrumbLink of document.querySelectorAll<HTMLElement>(
         'main a[href^="/anime/"]'
-      )
-      if (breadcrumbLink && breadcrumbLink.children.length === 0) {
-        targets.set(breadcrumbLink, currentId)
+      )) {
+        if (
+          breadcrumbLink.children.length === 0 &&
+          isEligibleTitleText(breadcrumbLink.textContent ?? '')
+        ) {
+          targets.set(breadcrumbLink, currentId)
+        }
       }
 
-      const sidebarHeading = document.querySelector<HTMLElement>('main h3')
-      if (sidebarHeading && sidebarHeading.children.length === 0) {
-        targets.set(sidebarHeading, currentId)
+      for (const sidebarHeading of document.querySelectorAll<HTMLElement>(
+        'main a[href^="/anime/"] h3, main h3'
+      )) {
+        if (
+          sidebarHeading.children.length === 0 &&
+          isEligibleTitleText(sidebarHeading.textContent ?? '')
+        ) {
+          targets.set(sidebarHeading, currentId)
+        }
+      }
+
+      // プレイヤー直下の h1（エピソード固有タイトルがない場合はアニメタイトルが表示される）
+      const playerHeading = document.querySelector<HTMLElement>('main h1')
+      if (
+        playerHeading &&
+        playerHeading.children.length === 0 &&
+        isEligibleTitleText(playerHeading.textContent ?? '')
+      ) {
+        watchHeadingCandidates.set(playerHeading, currentId)
       }
     } else if (location.pathname.startsWith('/anime/')) {
       const mainHeading = document.querySelector<HTMLElement>('main h1')
@@ -97,22 +153,48 @@ function collectTitleTargets(): Map<HTMLElement, number> {
     }
   }
 
-  // 2. ページ内のアニメカード・リンク
+  // 2. トップページの Hero バナー（<h2> が <a> の外側にある）
+  for (const heroSection of document.querySelectorAll<HTMLElement>(
+    'main > section'
+  )) {
+    const heroHeading = heroSection.querySelector<HTMLElement>('h2')
+    if (
+      !heroHeading ||
+      heroHeading.children.length > 0 ||
+      !isEligibleTitleText(heroHeading.textContent ?? '')
+    ) {
+      continue
+    }
+
+    const heroLink = heroSection.querySelector<HTMLAnchorElement>(
+      'a[href^="/anime/"], a[href^="/watch/"]'
+    )
+    if (!heroLink) continue
+
+    const heroId = parseYomiAnimeIdFromPath(getLinkPathname(heroLink))
+    if (heroId && !targets.has(heroHeading)) {
+      targets.set(heroHeading, heroId)
+    }
+  }
+
+  // 3. ページ内のアニメカード・リンク
   const anchors = document.querySelectorAll<HTMLAnchorElement>(
     'a[href^="/anime/"], a[href^="/watch/"]'
   )
   for (const anchor of anchors) {
     const pathname = getLinkPathname(anchor)
+    if (!pathname) continue
+
     const anilistId = parseYomiAnimeIdFromPath(pathname)
     if (!anilistId) continue
 
-    const targetEl = findCardTitleElement(anchor)
+    const targetEl = findCardTitleElement(anchor, pathname)
     if (targetEl && !targets.has(targetEl)) {
       targets.set(targetEl, anilistId)
     }
   }
 
-  return targets
+  return { targets, watchHeadingCandidates }
 }
 
 /**
@@ -125,6 +207,19 @@ export function replaceJapaneseTitle() {
   let originalDocTitle: string | null = null
 
   const originalTexts = new Map<HTMLElement, string>()
+  const knownAliasesById = new Map<number, Set<string>>()
+
+  const recordAlias = (id: number, text?: string | null) => {
+    const normalized = normalizeTitle(text)
+    if (!normalized) return
+
+    let set = knownAliasesById.get(id)
+    if (!set) {
+      set = new Set()
+      knownAliasesById.set(id, set)
+    }
+    set.add(normalized)
+  }
 
   const updateDocumentTitle = (nativeTitle: string) => {
     const current = document.title
@@ -144,14 +239,35 @@ export function replaceJapaneseTitle() {
     document.title = updated
   }
 
+  const replaceElementText = (el: HTMLElement, nativeTitle: string) => {
+    const currentText = el.textContent?.trim() ?? ''
+    if (currentText === nativeTitle) return
+
+    if (!originalTexts.has(el)) {
+      originalTexts.set(el, el.textContent ?? '')
+    }
+    el.textContent = nativeTitle
+  }
+
   const applyReplacements = async () => {
     if (disposed) return
 
-    const targets = collectTitleTargets()
-    const currentId = parseYomiAnimeIdFromPath(location.pathname)
+    const { targets, watchHeadingCandidates } = collectTitleTargets()
+    const currentId = getCurrentPageAnimeId()
+
+    // 置換前の元テキストを作品タイトル候補（エイリアス）として記録
+    for (const [el, id] of targets) {
+      const baseText = originalTexts.get(el) ?? el.textContent
+      recordAlias(id, baseText)
+    }
 
     const neededIds = new Set<number>()
     for (const id of targets.values()) {
+      if (!titleCache.has(id)) {
+        neededIds.add(id)
+      }
+    }
+    for (const id of watchHeadingCandidates.values()) {
       if (!titleCache.has(id)) {
         neededIds.add(id)
       }
@@ -174,19 +290,44 @@ export function replaceJapaneseTitle() {
 
     if (disposed) return
 
+    // 視聴ページのプレイヤー下 h1 判定用に、AniList の英題・ローマ字題も取得して照合
+    if (watchHeadingCandidates.size > 0 && currentId) {
+      const media = await sendExtensionMessage('bg:getYomiMediaInfo', {
+        anilistId: currentId,
+      })
+
+      if (disposed) return
+
+      if (media) {
+        recordAlias(currentId, media.englishTitle)
+        recordAlias(currentId, media.romajiTitle)
+        if (media.nativeTitle && !titleCache.get(currentId)) {
+          titleCache.set(currentId, media.nativeTitle)
+        }
+      }
+    }
+
     for (const [el, id] of targets) {
       if (!el.isConnected) continue
 
       const nativeTitle = titleCache.get(id)
       if (!nativeTitle) continue
 
-      const currentText = el.textContent?.trim() ?? ''
-      if (currentText === nativeTitle) continue
+      replaceElementText(el, nativeTitle)
+    }
 
-      if (!originalTexts.has(el)) {
-        originalTexts.set(el, el.textContent ?? '')
+    // プレイヤー下の h1 がアニメタイトルを表示している場合のみ日本語化
+    for (const [el, id] of watchHeadingCandidates) {
+      if (!el.isConnected) continue
+
+      const nativeTitle = titleCache.get(id)
+      if (!nativeTitle) continue
+
+      const aliases = knownAliasesById.get(id)
+      const baseText = normalizeTitle(originalTexts.get(el) ?? el.textContent)
+      if (aliases?.has(baseText)) {
+        replaceElementText(el, nativeTitle)
       }
-      el.textContent = nativeTitle
     }
 
     if (currentId) {

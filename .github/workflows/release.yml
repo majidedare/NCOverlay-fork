@@ -69,13 +69,23 @@ jobs:
             google-chrome --headless=new --no-sandbox \
               --pack-extension="$PWD/dist/chrome-mv3" \
               --pack-extension-key="$PWD/chrome-extension.pem"
+            APP_ID=$(openssl rsa -in "$PWD/chrome-extension.pem" -pubout -outform DER 2>/dev/null | sha256sum | cut -c1-32 | tr '0123456789abcdef' 'abcdefghijklmnop')
             rm -f "$PWD/chrome-extension.pem"
           else
             google-chrome --headless=new --no-sandbox \
               --pack-extension="$PWD/dist/chrome-mv3"
+            APP_ID=$(openssl rsa -in "$PWD/dist/chrome-mv3.pem" -pubout -outform DER 2>/dev/null | sha256sum | cut -c1-32 | tr '0123456789abcdef' 'abcdefghijklmnop')
             rm -f "$PWD/dist/chrome-mv3.pem"
           fi
           mv "$PWD/dist/chrome-mv3.crx" "$PWD/dist/ncoverlay-${VERSION}-chrome.crx"
+          cat <<EOF > "$PWD/updates.xml"
+          <?xml version='1.0' encoding='UTF-8'?>
+          <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+            <app appid='${APP_ID}'>
+              <updatecheck codebase='https://github.com/${{ github.repository }}/releases/download/v${VERSION}/ncoverlay-${VERSION}-chrome.crx' version='${VERSION}' />
+            </app>
+          </gupdate>
+          EOF
 
       - name: 拡張機能をビルド (Firefox)
         if: ${{ env.IS_RELEASE == 'true' || inputs.submit_firefox }}
@@ -88,9 +98,17 @@ jobs:
             ./dist/*-chrome.crx \
             ./dist/*-chrome.zip \
             ./dist/*-firefox.zip \
+            ./updates.xml \
             -t "$(bun -e "console.log(require('./package.json').displayName)") v${VERSION}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: updates.xmlをリポジトリに反映
+        if: ${{ env.IS_RELEASE == 'true' }}
+        run: |
+          git add updates.xml
+          git commit -m "chore: update updates.xml for v${VERSION}"
+          git push
 
       - name: Chrome Web Storeへ提出
         if: ${{ inputs.submit_chrome }}

@@ -24,6 +24,7 @@ export default defineConfig({
     ]
 
     let minimum_chrome_version: UserManifest['minimum_chrome_version']
+    let update_url: UserManifest['update_url']
     let browser_specific_settings: UserManifest['browser_specific_settings']
 
     switch (browser) {
@@ -31,6 +32,8 @@ export default defineConfig({
         permissions.push('sidePanel')
 
         minimum_chrome_version = '116'
+        update_url =
+          'https://raw.githubusercontent.com/majidedare/NCOverlay-fork/main/updates.xml'
 
         break
 
@@ -56,6 +59,7 @@ export default defineConfig({
       permissions,
       host_permissions: ['<all_urls>'],
       minimum_chrome_version,
+      update_url,
       browser_specific_settings,
     }
   },

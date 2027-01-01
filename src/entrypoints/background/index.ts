@@ -38,13 +38,6 @@ async function main() {
   webext.runtime.onInstalled.addListener(async ({ reason }) => {
     switch (reason) {
       case 'install':
-        if (import.meta.env.PROD) {
-          // README
-          webext.tabs.create({
-            url: `${GITHUB_URL}/blob/main/README.md`,
-          })
-        }
-
         break
 
       case 'update':
