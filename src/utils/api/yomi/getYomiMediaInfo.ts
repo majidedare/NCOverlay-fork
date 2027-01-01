@@ -39,6 +39,14 @@ interface AniListResponse {
   }
 }
 
+interface AniListBatchResponse {
+  data?: {
+    Page?: {
+      media?: (AniListMedia | null)[] | null
+    } | null
+  }
+}
+
 const YOMI_HOSTNAMES = new Set([
   'yomi.to',
   'www.yomi.to',
@@ -46,6 +54,7 @@ const YOMI_HOSTNAMES = new Set([
   'www.yomi.is',
 ])
 const WATCH_PATH_REGEXP = /^\/watch\/.+?-(\d+)(?:\/(\d+))?(?:\/|$)/
+const ANIME_OR_WATCH_PATH_REGEXP = /^\/(?:anime|watch)\/.+?-(\d+)(?:\/|$)/
 const JAPANESE_CHAR_REGEXP = /[ぁ-んァ-ヶ一-龠々ー]/
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co'
@@ -64,6 +73,23 @@ query ($id: Int, $idMal: Int) {
   }
 }
 `
+const ANILIST_BATCH_QUERY = `
+query ($ids: [Int]) {
+  Page(perPage: 50) {
+    media(id_in: $ids, type: ANIME) {
+      id
+      idMal
+      format
+      duration
+      title {
+        native
+        romaji
+        english
+      }
+    }
+  }
+}
+`
 
 const mediaCache = new Map<string, AniListMedia>()
 
@@ -76,6 +102,18 @@ export function isYomiUrl(url?: string | null): boolean {
   } catch {
     return false
   }
+}
+
+export function parseYomiAnimeIdFromPath(
+  pathname?: string | null
+): number | null {
+  if (!pathname) return null
+
+  const match = pathname.match(ANIME_OR_WATCH_PATH_REGEXP)
+  if (!match) return null
+
+  const anilistId = Number(match[1])
+  return Number.isFinite(anilistId) && anilistId > 0 ? anilistId : null
 }
 
 export function parseYomiWatchUrl(url?: string | null): {
@@ -168,6 +206,74 @@ async function fetchAniListMedia(params: {
     logger.error('fetchAniListMedia()', err)
     return null
   }
+}
+
+export async function resolveYomiNativeTitles(
+  anilistIds: number[]
+): Promise<Record<number, string>> {
+  const result: Record<number, string> = {}
+  const missingIds: number[] = []
+  const seen = new Set<number>()
+
+  for (const id of anilistIds) {
+    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue
+    seen.add(id)
+
+    const cached = mediaCache.get(`al:${id}`)
+    if (cached) {
+      const nativeTitle = cached.title?.native?.trim()
+      if (nativeTitle) {
+        result[id] = nativeTitle
+      }
+    } else {
+      missingIds.push(id)
+    }
+  }
+
+  const chunkSize = 50
+  for (let i = 0; i < missingIds.length; i += chunkSize) {
+    const chunk = missingIds.slice(i, i + chunkSize)
+
+    try {
+      const res = await fetch(ANILIST_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          query: ANILIST_BATCH_QUERY,
+          variables: { ids: chunk },
+        }),
+      })
+
+      if (!res.ok) {
+        logger.warn('AniList batch API error:', res.status, res.statusText)
+        continue
+      }
+
+      const json = (await res.json()) as AniListBatchResponse
+      const mediaList = json.data?.Page?.media ?? []
+
+      for (const media of mediaList) {
+        if (!media) continue
+
+        mediaCache.set(`al:${media.id}`, media)
+        if (media.idMal) {
+          mediaCache.set(`mal:${media.idMal}`, media)
+        }
+
+        const nativeTitle = media.title?.native?.trim()
+        if (nativeTitle) {
+          result[media.id] = nativeTitle
+        }
+      }
+    } catch (err) {
+      logger.error('resolveYomiNativeTitles()', err)
+    }
+  }
+
+  return result
 }
 
 export async function resolveYomiMediaInfo(

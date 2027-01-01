@@ -35,6 +35,15 @@ export const PLUGINS = {
       title: 'フルスクリーン (ブラウザサイズ)',
     },
   ],
+
+  yomi: [
+    {
+      id: 'replaceJapaneseTitle',
+      title: 'アニメタイトルを日本語化',
+      description:
+        'Yomi上のアニメタイトルを取得した日本語タイトルに置き換えます。',
+    },
+  ],
 } as const satisfies {
   [P in VodKey]?: {
     id: string

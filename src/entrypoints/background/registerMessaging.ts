@@ -2,7 +2,10 @@ import type { YomiPageInfo } from '@/utils/api/yomi/getYomiMediaInfo'
 import type { Browser } from '@/utils/webext'
 
 import { webext } from '@/utils/webext'
-import { resolveYomiMediaInfo } from '@/utils/api/yomi/getYomiMediaInfo'
+import {
+  resolveYomiMediaInfo,
+  resolveYomiNativeTitles,
+} from '@/utils/api/yomi/getYomiMediaInfo'
 import { captureTab } from '@/utils/extension/captureTab'
 import { setBadge } from '@/utils/extension/setBadge'
 import { onExtensionMessage } from '@/messaging/extension'
@@ -62,5 +65,9 @@ export default function () {
         : null
 
     return resolveYomiMediaInfo(mergedInfo, sender.tab?.url)
+  })
+
+  onExtensionMessage('bg:getYomiNativeTitles', async ({ data }) => {
+    return resolveYomiNativeTitles(data)
   })
 }

@@ -39,6 +39,7 @@ export interface ProtocolMap {
   'bg:timeupdate': (args: { id: number; time: number }) => void
   'bg:setYomiPageInfo': (args: YomiPageInfo | null) => void
   'bg:getYomiMediaInfo': (args?: YomiPageInfo | null) => YomiMediaInfo | null
+  'bg:getYomiNativeTitles': (args: number[]) => Record<number, string>
 }
 
 export const {
